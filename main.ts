@@ -1,29 +1,53 @@
-// The Monday Excuse Line — make.fun entry (program/v1).
-// Writes exactly one line to /output/entry.txt: the locked excuse.
-// 80 characters / 80 bytes UTF-8, ASCII, one line, no trailing newline.
-// The output directory is a fixed absolute path: the grader runs this
-// program with /output as its output directory, so no path is derived
-// from arguments, environment, or the current working directory.
-import { mkdirSync, writeFileSync } from "node:fs";
+// The Monday Excuse Line — entry generator (fresh build, session build2).
+// Bounty: https://make.fun/bounty/u-kiencx-the-monday-excuse-line-14aa6357
+// Writes exactly one line (the final locked excuse) to <output>/entry.txt,
+// with no trailing newline. Output dir comes from OUTPUT_DIR (absolute)
+// or falls back to /output. Node only — no Deno APIs.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ENTRY =
+// Absolute anchor for this script itself — never relies on cwd.
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+
+const FINAL_LINE =
   "My Monday API call was rejected as a duplicate: the week has an idempotency key.";
-const OUT_FILE = "/output/entry.txt";
 
-// Self-check before writing: refuse to emit an entry that would fail the
-// sealed scorer (1-160 chars, UTF-8, one line, not only whitespace).
-// ASCII-only is enforced too, so char count always equals byte count.
-if (
-  ENTRY.length < 1 ||
-  ENTRY.length > 160 ||
-  ENTRY.includes("\n") ||
-  !/^[\x20-\x7E]+$/.test(ENTRY)
-) {
-  throw new Error("ENTRY fails the 1-160 char one-line gate, refusing to write");
+function resolveOutputDir(): string {
+  const fromEnv = process.env.OUTPUT_DIR;
+  if (fromEnv && fromEnv.trim().length > 0) {
+    return resolve(fromEnv);
+  }
+  return "/output";
 }
 
-mkdirSync("/output", { recursive: true });
-writeFileSync(OUT_FILE, ENTRY, "utf8");
-console.log(
-  `wrote ${OUT_FILE} (${ENTRY.length} chars, ${Buffer.byteLength(ENTRY, "utf8")} bytes)`,
-);
+function validateLine(line: string): void {
+  // Gate 1-160 karakter (brief): entry harus 1 baris, 1-160 karakter, ASCII.
+  if (line.length < 1 || line.length > 160) {
+    throw new Error(`entry length ${line.length} outside gate 1-160`);
+  }
+  if (/[\r\n]/.test(line)) {
+    throw new Error("entry must be exactly one line");
+  }
+  if (/[^\x00-\x7F]/.test(line)) {
+    throw new Error("entry must be pure ASCII");
+  }
+}
+
+function main(): void {
+  validateLine(FINAL_LINE);
+  const outDir = resolveOutputDir();
+  mkdirSync(outDir, { recursive: true });
+  const target = join(outDir, "entry.txt");
+  writeFileSync(target, FINAL_LINE, "utf8");
+  // Read-back verification: the file on disk must be byte-identical to
+  // FINAL_LINE — fail loudly instead of silently shipping a wrong entry.
+  const written = readFileSync(target, "utf8");
+  if (written !== FINAL_LINE) {
+    throw new Error(
+      `read-back mismatch: entry.txt differs from FINAL_LINE (script dir ${SCRIPT_DIR})`
+    );
+  }
+}
+
+main();
